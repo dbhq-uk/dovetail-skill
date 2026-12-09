@@ -366,6 +366,25 @@ def options_for(entry: dict) -> tuple[list[str], str]:
 # --------------------------------------------------------------------------
 # Verbs
 
+def _folder_breakdown(findings: list[dict], category: str, top: int = 5) -> list[str]:
+    """The folders holding most findings of one category, so a cluster of
+    false positives in one place is visible and can be passed to --ignore."""
+    folders: dict[str, int] = {}
+    for finding in findings:
+        if finding['category'] != category or not finding.get('evidence'):
+            continue
+        folder = os.path.dirname(finding['evidence'][0]['file']) or '.'
+        parts = folder.split('/')
+        folder = '/'.join(parts[:3])
+        folders[folder] = folders.get(folder, 0) + 1
+    if not folders:
+        return []
+    ranked = sorted(folders.items(), key=lambda kv: (-kv[1], kv[0]))
+    shown = ' · '.join(f'{name}/ {n}' for name, n in ranked[:top])
+    more = f' · and {len(ranked) - top} more folders' if len(ranked) > top else ''
+    return [f'{category}  by folder  {shown}{more}']
+
+
 def _summary_lines(root: str, result: dict) -> list[str]:
     counts = result['counts']
     total = sum(counts.values())
@@ -404,6 +423,7 @@ def _summary_lines(root: str, result: dict) -> list[str]:
     if by_category:
         ranked = sorted(by_category.items(), key=lambda kv: (-kv[1], kv[0]))
         lines.append('categories  ' + ' · '.join(f'{name} {n}' for name, n in ranked))
+    lines.extend(_folder_breakdown(result['findings'], 'broken_link'))
     return lines
 
 

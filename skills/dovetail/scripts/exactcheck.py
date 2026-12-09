@@ -135,12 +135,60 @@ def _dest_aliases(flags: set[str]) -> set[str]:
     return out
 
 
+# A word on a command line that names a program or script. Any of these ends
+# the reach of the one before it, so a flag is credited to the nearest one on
+# its left and never to a wrapper's neighbour.
+_COMMAND_WORD = re.compile(r'[^\s`\'"()\[\]{},;|]+\.(?:py|sh|bash|js|mjs|cjs|ts|rb|pl|ps1)$')
+_CMD_TOKEN = re.compile(r'[^\s`\'"()\[\]{},;|]+')
+
+
+def _resolve_script(word: str, doc: str, py_paths: set[str],
+                    basenames: dict[str, list[str]]) -> str | None:
+    """The tracked python file a doc's command word names, or None.
+
+    The full path as written wins: relative to the repository root, then to
+    the doc's own folder. Only a bare name, or a path that matches no tracked
+    file, falls back to the basename, and then only when exactly one tracked
+    file has it. Matching on the basename alone, or as a substring, credits
+    one script's flags to another that merely ends the same way.
+    """
+    word = word.rstrip('.:')
+    while word.startswith('./'):
+        word = word[2:]
+    for candidate in (posixpath.normpath(word),
+                      posixpath.normpath(posixpath.join(posixpath.dirname(doc), word))):
+        if candidate in py_paths:
+            return candidate
+    found = basenames.get(os.path.basename(word), [])
+    return found[0] if len(found) == 1 else None
+
+
+def _flag_owners(line: str, doc: str, py_paths: set[str],
+                 basenames: dict[str, list[str]]) -> list[tuple[str, str]]:
+    """(flag, script) for each flag on a line, credited to the nearest command to its left."""
+    commands: list[tuple[int, str | None]] = []
+    for match in _CMD_TOKEN.finditer(line):
+        word = match.group(0)
+        if _COMMAND_WORD.match(word):
+            script = _resolve_script(word, doc, py_paths, basenames) \
+                if word.endswith('.py') else None
+            commands.append((match.start(), script))
+    owned = []
+    for flag in _FLAG_TOKEN.finditer(line):
+        left = [c for c in commands if c[0] < flag.start()]
+        if left and left[-1][1]:
+            owned.append((flag.group(1), left[-1][1]))
+    return owned
+
+
 def flag_drift(inventory: dict, graph: dict) -> list[dict]:
     """A doc shows `script.py --flag` where the script declares no such flag.
 
     Scoped to command lines that actually invoke the script, rather than every
     `--token` in the document. A doc mentioning `--verbose` in prose about some
-    other tool is not evidence about this one.
+    other tool is not evidence about this one. On a line with several commands
+    each flag belongs to the nearest command to its left, and the script is
+    the file whose path the doc writes (see `_resolve_script`).
     """
     repo_root = inventory['repo_root']
     parsers: dict[str, tuple[set[str], bool]] = {}
@@ -158,8 +206,9 @@ def flag_drift(inventory: dict, graph: dict) -> list[dict]:
     if not parsers:
         return []
 
+    py_paths = {entry['path'] for entry in _python_files(inventory)}
     basenames: dict[str, list[str]] = {}
-    for path in parsers:
+    for path in py_paths:
         basenames.setdefault(os.path.basename(path), []).append(path)
 
     findings: list[dict] = []
@@ -171,41 +220,35 @@ def flag_drift(inventory: dict, graph: dict) -> list[dict]:
             for offset, line in enumerate(body.split('\n')):
                 if _PLACEHOLDER.search(line):
                     continue
-                for base, candidates in basenames.items():
-                    if base not in line:
+                for used, script in _flag_owners(line, entry['path'], py_paths, basenames):
+                    if script not in parsers:
                         continue
-                    if len(candidates) != 1:
-                        continue  # ambiguous which script; stay silent
-                    script = candidates[0]
                     flags, exact = parsers[script]
-                    if not exact:
+                    if not exact or used in _dest_aliases(flags):
                         continue
-                    known = _dest_aliases(flags)
-                    for used in _FLAG_TOKEN.findall(line):
-                        if used in known:
-                            continue
-                        line_no = start_line + offset
-                        meant = fixes.one_close_match(used, flags)
-                        fix = (fixes.flag_fix(repo_root, entry['path'], line_no, used, meant)
-                               if meant else fixes.no_fix())
-                        findings.append(make_finding(
-                            source='check:flags',
-                            category='flag_drift',
-                            problem=(f"{entry['path']} documents `--{used}` for "
-                                     f'{base}, which declares no such option.'),
-                            evidence=[
-                                {'file': entry['path'], 'line': line_no,
-                                 'quote': line.strip()[:200]},
-                                {'file': script, 'line': 1,
-                                 'quote': 'declares: ' + (', '.join(
-                                     '--' + f for f in sorted(flags)) or '(none)')},
-                            ],
-                            suggestion=(f'Rename the documented flag to one of the '
-                                        f'declared options, or add `--{used}` to {script}.'),
-                            severity='medium',
-                            claim=f'{script}|--{used}',
-                            fix=fix,
-                        ))
+                    base = os.path.basename(script)
+                    line_no = start_line + offset
+                    meant = fixes.one_close_match(used, flags)
+                    fix = (fixes.flag_fix(repo_root, entry['path'], line_no, used, meant)
+                           if meant else fixes.no_fix())
+                    findings.append(make_finding(
+                        source='check:flags',
+                        category='flag_drift',
+                        problem=(f"{entry['path']} documents `--{used}` for "
+                                 f'{base}, which declares no such option.'),
+                        evidence=[
+                            {'file': entry['path'], 'line': line_no,
+                             'quote': line.strip()[:200]},
+                            {'file': script, 'line': 1,
+                             'quote': 'declares: ' + (', '.join(
+                                 '--' + f for f in sorted(flags)) or '(none)')},
+                        ],
+                        suggestion=(f'Rename the documented flag to one of the '
+                                    f'declared options, or add `--{used}` to {script}.'),
+                        severity='medium',
+                        claim=f'{script}|--{used}',
+                        fix=fix,
+                    ))
     return findings
 
 

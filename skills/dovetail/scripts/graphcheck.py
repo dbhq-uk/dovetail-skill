@@ -79,6 +79,27 @@ def _is_local_path(raw: str, known_dirs: frozenset[str]) -> bool:
     return top in _LOCAL_ROOTS and top not in known_dirs
 
 
+# Files whose root-absolute `href`, `src` and import specifiers are URLs the
+# app serves, not paths in the repository.
+_SERVED_EXTENSIONS = ('.html', '.htm', '.mjs', '.js', '.cjs')
+_FIXTURE_DIRS = frozenset({'tests', 'test', '__tests__', 'fixtures'})
+_HTML_EXTENSIONS = ('.html', '.htm')
+
+
+def _is_served_url(edge: dict) -> bool:
+    """A root-absolute link in a web file: a URL on the site, not a repo path."""
+    return (edge['src'].lower().endswith(_SERVED_EXTENSIONS)
+            and edge['kind'] in ('html', 'import')
+            and edge['raw'].startswith('/'))
+
+
+def _is_html_fixture(src: str) -> bool:
+    """An HTML file under a test fixture folder: a captured page, whose links
+    are the site's URLs, not repository paths."""
+    return (src.lower().endswith(_HTML_EXTENSIONS)
+            and bool(_FIXTURE_DIRS.intersection(src.split('/')[:-1])))
+
+
 def broken_links(inventory: dict, graph: dict) -> list[dict]:
     """Links whose target does not exist in the repository.
 
@@ -92,6 +113,8 @@ def broken_links(inventory: dict, graph: dict) -> list[dict]:
     local: dict[str, list[dict]] = {}
     for edge in graph['edges']:
         if edge['kind'] not in LINK_KINDS or edge['dst'] is not None:
+            continue
+        if _is_html_fixture(edge['src']) or _is_served_url(edge):
             continue
         if _target_is_directory(edge['src'], edge['raw'], known_dirs):
             continue

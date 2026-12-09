@@ -102,6 +102,46 @@ class FlagDrift(Base):
         write(self.repo, 'README.md', '```bash\nrun.py --output <FILE>\n```\n')
         self.assertEqual(flag_drift(*self.scan()), [])
 
+    def test_wrapper_flag_is_not_credited_to_the_script_it_wraps(self):
+        write(self.repo, 'scripts/run.py', self.SCRIPT)
+        write(self.repo, 'scripts/wrap.sh', '#!/bin/sh\n')
+        write(self.repo, 'README.md',
+              '```bash\nscripts/wrap.sh --run env X=1 python3 scripts/run.py --output F\n```\n')
+        self.assertEqual(flag_drift(*self.scan()), [])
+
+    def test_flag_after_the_script_is_still_checked_on_a_multi_command_line(self):
+        write(self.repo, 'scripts/run.py', self.SCRIPT)
+        write(self.repo, 'scripts/wrap.sh', '#!/bin/sh\n')
+        write(self.repo, 'README.md',
+              '```bash\nscripts/wrap.sh --run python3 scripts/run.py --nope\n```\n')
+        found = flag_drift(*self.scan())
+        self.assertEqual(len(found), 1)
+        self.assertIn('--nope', found[0]['problem'])
+
+    def test_a_script_is_not_matched_by_the_end_of_another_name(self):
+        write(self.repo, 'tools/layout.py', self.SCRIPT)
+        write(self.repo, 'scripts/world_layout.py',
+              'import argparse\np = argparse.ArgumentParser()\n'
+              'p.add_argument("--env")\np.add_argument("--write")\n')
+        write(self.repo, 'README.md',
+              '```bash\nscripts/world_layout.py --env dev --write\n```\n')
+        self.assertEqual(flag_drift(*self.scan()), [])
+
+    def test_the_path_written_picks_between_same_named_scripts(self):
+        write(self.repo, 'a/run.py', self.SCRIPT)
+        write(self.repo, 'b/run.py',
+              'import argparse\np = argparse.ArgumentParser()\np.add_argument("--other")\n')
+        write(self.repo, 'README.md', '```bash\nb/run.py --other\na/run.py --nope\n```\n')
+        found = flag_drift(*self.scan())
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]['evidence'][1]['file'], 'a/run.py')
+
+    def test_a_bare_name_with_two_candidates_stays_silent(self):
+        write(self.repo, 'a/run.py', self.SCRIPT)
+        write(self.repo, 'b/run.py', self.SCRIPT)
+        write(self.repo, 'README.md', '```bash\nrun.py --nope\n```\n')
+        self.assertEqual(flag_drift(*self.scan()), [])
+
 
 class UnparseableBlocks(Base):
     def test_broken_python_is_found(self):
