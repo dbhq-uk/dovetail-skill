@@ -26,6 +26,40 @@ def edge(src, line, raw, dst, anchor=None, kind='md_link'):
             'dst': dst, 'anchor': anchor}
 
 
+class TestServedUrls(unittest.TestCase):
+    def found(self, src, raw, kind):
+        graph = {'edges': [edge(src, 1, raw, None, kind=kind)],
+                 'inbound': {}, 'headings': {}}
+        return broken_links(inv([src]), graph)
+
+    def test_root_absolute_href_in_html_is_a_served_url(self):
+        self.assertEqual(self.found('web/index.html', '/css/site.css', 'html'), [])
+
+    def test_root_absolute_import_in_a_module_is_a_served_url(self):
+        for src in ('web/app.mjs', 'web/app.js', 'web/app.cjs'):
+            self.assertEqual(self.found(src, '/lib/three.module.js', 'import'), [], src)
+
+    def test_relative_link_in_html_is_still_reported(self):
+        self.assertEqual(len(self.found('web/index.html', 'css/gone.css', 'html')), 1)
+
+    def test_relative_import_in_a_module_is_still_reported(self):
+        self.assertEqual(len(self.found('web/app.mjs', './gone.mjs', 'import')), 1)
+
+    def test_root_absolute_markdown_link_is_still_reported(self):
+        self.assertEqual(len(self.found('README.md', '/docs/gone.md', 'md_link')), 1)
+
+    def test_html_under_a_fixture_folder_is_not_reported(self):
+        for src in ('tests/fixtures/page.html', 'pkg/test/page.html',
+                    'a/__tests__/page.htm', 'a/fixtures/b/page.html'):
+            self.assertEqual(self.found(src, 'brand/gone', 'html'), [], src)
+
+    def test_markdown_under_a_fixture_folder_is_still_reported(self):
+        self.assertEqual(len(self.found('tests/README.md', 'docs/gone.md', 'md_link')), 1)
+
+    def test_html_outside_fixture_folders_is_still_reported(self):
+        self.assertEqual(len(self.found('docs/contest/page.html', 'gone.html', 'html')), 1)
+
+
 class TestBrokenLinks(unittest.TestCase):
     def test_reports_unresolvable_target(self):
         graph = {'edges': [edge('README.md', 5, 'docs/gone.md', None)],

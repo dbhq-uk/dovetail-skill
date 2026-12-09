@@ -667,5 +667,25 @@ class TestSkillInstructions(unittest.TestCase):
             self.assertIn(verb, help_text)
 
 
+
+class FolderBreakdown(unittest.TestCase):
+    def finding(self, category, path):
+        return {'category': category, 'evidence': [{'file': path, 'line': 1, 'quote': ''}]}
+
+    def test_names_the_folders_holding_most_broken_links(self):
+        findings = ([self.finding('broken_link', 'docs/a/x.md')] * 3
+                    + [self.finding('broken_link', 'docs/a/sub/y.md')]
+                    + [self.finding('broken_link', 'README.md')]
+                    + [self.finding('orphan', 'docs/z/o.md')] * 9)
+        line, = dovetail._folder_breakdown(findings, 'broken_link')
+        self.assertIn('docs/a/ 3', line)
+        self.assertIn('docs/a/sub/ 1', line)
+        self.assertIn('./ 1', line)
+        self.assertNotIn('docs/z', line)
+
+    def test_says_nothing_without_findings_of_the_category(self):
+        self.assertEqual(dovetail._folder_breakdown([], 'broken_link'), [])
+
+
 if __name__ == '__main__':
     unittest.main()

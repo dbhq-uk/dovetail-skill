@@ -196,13 +196,13 @@ check's name in `check` and its tier in `tier`.
 
 | Name | What it finds | Source | Tier |
 |---|---|---|---|
-| `broken_links` | Links whose target does not exist. Links from one file to absolute paths on one machine are one finding | `graph` | proven |
+| `broken_links` | Links whose target does not exist. Links from one file to absolute paths on one machine are one finding. Not reported: root-absolute `href`, `src` and import specifiers in `.html`, `.mjs`, `.js` and `.cjs` files (served URLs), and any link in an `.html` file under a `tests/`, `test/`, `__tests__/` or `fixtures/` folder | `graph` | proven |
 | `dangling_anchors` | `#anchor` links to a heading or HTML anchor that is not there | `graph` | proven |
 | `orphans` | Files nothing references | `graph` | heuristic |
 | `exact_duplicates` | Byte-identical files. A symlink is not a copy of its target | `graph` | proven |
 | `near_duplicates` | Files that are nearly identical | `graph` | heuristic |
 | `translation_lag` | Translations behind their base document. `docs/<locale>/<name>` is compared with `docs/en/<name>`, or the root `README.md` for a README, or else `docs/<name>` when `<locale>` is an ISO 639-1 code | `graph` | heuristic |
-| `flag_drift` | Documented flags a script does not declare | `check:flags` | proven |
+| `flag_drift` | Documented flags a script does not declare. On a line with several commands a flag belongs to the nearest command to its left, and the script is the file whose path the doc writes; a bare name matches only when one tracked file has it | `check:flags` | proven |
 | `unparseable_code_blocks` | ` ```python ` / ` ```json ` / ` ```toml ` blocks that do not parse, after removing their common indent | `check:codeblock` | proven |
 | `missing_paths` | Backticked repository paths in prose that do not exist | `check:paths` | heuristic |
 | `signature_drift` | Documented calls the real signature would reject | `check:signature` | proven |
@@ -371,5 +371,5 @@ on `PATH` - so 3.10 as `python3` with 3.12 installed alongside works, and nothin
 has to change. If there is no such interpreter, it exits `2` and names the fix.
 
 ```bash
-python3 -m pytest skills/dovetail/tests/ -q      # 678 tests, no model calls, no network
+python3 -m pytest skills/dovetail/tests/ -q      # 693 tests, no model calls, no network
 ```
